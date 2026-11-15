@@ -20,11 +20,13 @@ public:
 
   std::vector<Armor> detect(const cv::Mat & bgr_img, int frame_count = -1);
   void setDebug(bool debug) { debug_ = debug; }
+  void set_debug_outpost(bool enabled) { debug_outpost_ = enabled; }
 
 private:
   std::string device_, model_path_;
   std::string save_path_;
   bool debug_, use_roi_, use_traditional_;
+  bool debug_outpost_{false};
 
   const int class_num_ = 13;
   float nms_threshold_ = 0.3f;

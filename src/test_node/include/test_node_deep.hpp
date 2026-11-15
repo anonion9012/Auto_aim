@@ -104,6 +104,7 @@ private:
   std::thread planner_thread_;
   std::thread sender_thread_;
 
+  bool debug_outpost_{false};
   bool enable_visualization_{true};
   std::string visualization_window_name_{"armor_detection"};
   cv::Point visualization_center_point_{640, 384};

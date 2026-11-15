@@ -161,12 +161,12 @@ std::vector<Armor> YOLOV5Detector::parse(
   tmp_img_ = bgr_img;
   auto it = armors.begin();
   while (it != armors.end()) {
-    if (!check_name(*it)) {
+    if (!debug_outpost_ && !check_name(*it)) {
       it = armors.erase(it);
       continue;
     }
 
-    if (!check_type(*it)) {
+    if (!debug_outpost_ && !check_type(*it)) {
       it = armors.erase(it);
       continue;
     }

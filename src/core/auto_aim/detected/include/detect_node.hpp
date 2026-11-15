@@ -32,6 +32,7 @@ public:
 
     bool is_initialized() const { return initialized_; }
     void set_debug(bool debug);
+    void set_debug_outpost(bool enabled);
 
     std::vector<Armor> detect(const cv::Mat& image, cv::Mat* annotated_image = nullptr);
 

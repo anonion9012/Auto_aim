@@ -73,6 +73,8 @@ PipelineApp::PipelineApp(const app_config::AppConfig & app_config)
     dm_imu_ = std::make_unique<io::DmImu>(app_config.dm_imu);
   }
   detector_ = std::make_unique<armor_auto_aim::Detector>(app_config.detector);
+  debug_outpost_ = ros_node_->declare_parameter<bool>("debug_outpost", false);
+  detector_->set_debug_outpost(debug_outpost_);
   solver_ = std::make_unique<solver::Solver>(app_config.solver);
   yaw_optimizer_ = solver_->getYawOptimizer();
   tracker_ = std::make_unique<tracker::Tracker>(app_config.tracker, *solver_);
@@ -80,7 +82,7 @@ PipelineApp::PipelineApp(const app_config::AppConfig & app_config)
   gimbal_ = std::make_unique<io::Gimbal>(app_config.gimbal);
   shooter_ = std::make_unique<shooter::Shooter>(app_config.shooter);
 
-  // enable_visualization_ = detector_->config().enable_visualization;
+  enable_visualization_ = ros_node_->declare_parameter<bool>("debug_model_image", true);
   // visualization_center_point_ = detector_->config().center_point;
   visualization_frame_counter_.store(0);
 
@@ -152,6 +154,14 @@ int PipelineApp::run()
 
     auto armor = detector_->detect(debug_packet.rgb_image);
 
+    if (debug_outpost_) {
+      for (auto & a : armor) {
+        a.name = armor_auto_aim::ArmorName::outpost;
+        a.type = armor_auto_aim::ArmorType::small;
+        a.rank = armor_auto_aim::Armor::getRankFromName(a.name);
+      }
+    }
+
     std::list<armor_auto_aim::Armor> armor_list(
       armor.begin(), armor.end());
     auto targets = tracker_->track(armor_list, timestamp);
@@ -186,55 +196,53 @@ int PipelineApp::run()
 
     if (enable_visualization_) {
       debug_packet.reprojected_armors.reserve(targets.size() * 4);
-    }
+      bool is_first_target = true;
+      for (const auto & target : targets) {
+        // 使用 std::visit 访问 variant 成员
+        const auto armor_xyza_list = std::visit(
+          [](const auto & t) { return t.armor_xyza_list(); }, target);
+        const auto armor_type = std::visit(
+          [](const auto & t) { return t.armor_type; }, target);
+        const auto target_name = std::visit(
+          [](const auto & t) { return t.name; }, target);
 
-    bool is_first_target = true;
-    for (const auto & target : targets) {
-      // 使用 std::visit 访问 variant 成员
-      const auto armor_xyza_list = std::visit(
-        [](const auto & t) { return t.armor_xyza_list(); }, target);
-      const auto armor_type = std::visit(
-        [](const auto & t) { return t.armor_type; }, target);
-      const auto target_name = std::visit(
-        [](const auto & t) { return t.name; }, target);
+        for (const Eigen::Vector4d & xyza : armor_xyza_list) {
+          Eigen::Vector3d world_point(xyza.x(), xyza.y(), xyza.z());
+          auto image_points =
+            yaw_optimizer_->reproject_armor_out(world_point, xyza[3], armor_type, target_name);
 
-      for (const Eigen::Vector4d & xyza : armor_xyza_list) {
-        Eigen::Vector3d world_point(xyza.x(), xyza.y(), xyza.z());
-        auto image_points =
-          yaw_optimizer_->reproject_armor_out(world_point, xyza[3], armor_type, target_name);
+          // utils::logger()->debug(
+          //   "当前识别到的目标的yaw姿态为:{:.2f}",
+          //   xyza[3]
+          // );
 
-        // utils::logger()->debug(
-        //   "当前识别到的目标的yaw姿态为:{:.2f}",
-        //   xyza[3]
-        // );
-        
-        if (image_points.size() == 4) {
-          // 如果是第一个target（即queue的front），计算并打印中心点
-          if (is_first_target) {
-            cv::Point2f center(0, 0);
-            for (const auto& pt : image_points) {
-              center += pt;
+          if (image_points.size() == 4) {
+            // 如果是第一个target（即queue的front），计算并打印中心点
+            if (is_first_target) {
+              cv::Point2f center(0, 0);
+              for (const auto& pt : image_points) {
+                center += pt;
+              }
+              center.x /= 4.0f;
+              center.y /= 4.0f;
+
+              // utils::logger()->debug(
+              //   "[Pipeline] Target queue front 重投影中心点: ({:.2f}, {:.2f})",
+              //   center.x, center.y);
+              is_first_target = false;
             }
-            center.x /= 4.0f;
-            center.y /= 4.0f;
 
-            // utils::logger()->debug(
-            //   "[Pipeline] Target queue front 重投影中心点: ({:.2f}, {:.2f})",
-            //   center.x, center.y);
-            is_first_target = false;
-          }
-
-          if (enable_visualization_) {
-            Visualization vis_armor;
-            std::copy(image_points.begin(), image_points.end(), vis_armor.corners.begin());
-            vis_armor.name = target_name;
-            vis_armor.type = armor_type;
-            debug_packet.reprojected_armors.push_back(vis_armor);
+            if (enable_visualization_) {
+              Visualization vis_armor;
+              std::copy(image_points.begin(), image_points.end(), vis_armor.corners.begin());
+              vis_armor.name = target_name;
+              vis_armor.type = armor_type;
+              debug_packet.reprojected_armors.push_back(vis_armor);
+            }
           }
         }
       }
     }
-
 
     debug_packet.tracker_state = tracker_->state();
     debug_packet.valid = true;

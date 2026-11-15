@@ -18,6 +18,7 @@ public:
     YOLO11Detector(const app_config::DetectorYOLO11Config & config, bool debug = false);
     std::vector<Armor> detect(const cv::Mat& image, int frame_count = -1);
     void setDebug(bool debug) { debug_ = debug; }
+    void set_debug_outpost(bool enabled) { debug_outpost_ = enabled; }
 
 private:
     // OpenVINO核心
@@ -29,6 +30,7 @@ private:
     std::string model_path_;
     std::string enemy_color_ = "red";  // 新增敌方颜色配置
     bool debug_;
+    bool debug_outpost_{false};
 
     // 检测参数
     const int class_num_ = 38;

@@ -149,12 +149,12 @@ std::vector<Armor> YOLO11Detector::parse(
     // 验证和过滤 - 原始逻辑
     auto it = armors.begin();
     while (it != armors.end()) {
-        if (!check_name(*it)) {
+        if (!debug_outpost_ && !check_name(*it)) {
             it = armors.erase(it);
             continue;
         }
 
-        if (!check_type(*it)) {
+        if (!debug_outpost_ && !check_type(*it)) {
             it = armors.erase(it);
             continue;
         }

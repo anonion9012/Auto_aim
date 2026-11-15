@@ -42,6 +42,14 @@ void Detector::set_debug(bool debug) {
     }, detector_);
 }
 
+void Detector::set_debug_outpost(bool enabled) {
+    std::visit([enabled](auto& detector) {
+        if (detector) {
+            detector->set_debug_outpost(enabled);
+        }
+    }, detector_);
+}
+
 std::vector<Armor> Detector::detect(const cv::Mat& image, [[maybe_unused]] cv::Mat* annotated_image) {
     if (!initialized_) {
         throw std::runtime_error("装甲检测模块未初始化");
