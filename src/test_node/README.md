@@ -87,3 +87,91 @@ timeout --signal=INT --kill-after=5s 20s \
 - `src/core/auto_aim/detected/include/detect_node.hpp` 和对应 `.cpp`：包装层透传开关。
 - `src/test_node/include/test_node_deep.hpp`：节点开关成员及默认值。
 - `src/test_node/src/test_node_deep.cpp`：ROS 参数读取、前哨站身份覆盖和模型图像门控。
+# 仿真接入节点
+
+`sim_standard3_node` 复用 `standard3` 的 Detector → Solver → Tracker → Planner → Shooter，
+通过 `rm_aim_sim` 的本机共享内存取图、读取实际姿态和下发指令，不打开工业相机或串口。
+程序直接读取独立 YAML；没有 ROS2 参数声明、参数服务器或 topic 控制配置。
+
+节点同时发布两个 ROS2 调试话题，使用现有消息类型：
+
+| 话题 | 类型 | 内容与频率 |
+| --- | --- | --- |
+| `/sim/gimbal_cmd` | `autoaim_msgs/msg/GimbalCmd` | 成功写入共享内存的控制使能、开火建议，以及 yaw/pitch 的角度、速度、加速度；按 `sim.control_hz` 发布，退出时发布停控命令 |
+| `/sim/gimbal_state` | `autoaim_msgs/msg/GimbalState` | 实际角度、速度、姿态四元数、弹速和累计出膛数；每次收到新状态时发布，出膛数超过 65535 时饱和 |
+
+两者的 `header.stamp` 使用对应状态的 `sim_time`，`frame_id` 为 `rm_world`。
+角度、角速度、角加速度分别使用 rad、rad/s、rad/s²，弹速使用 m/s。
+暂停时仿真时间不前进，重置时归零；状态断流时反馈停止，停控命令沿用最近状态的时间戳。
+命令话题反映发送端最终控制/开火许可，反馈来自仿真实际状态。
+这些话题独立于 `sim.debug` 图像开关，可直接用于 PlotJuggler 或录包：
+
+```bash
+ros2 topic echo /sim/gimbal_cmd
+ros2 topic echo /sim/gimbal_state
+ros2 bag record /sim/gimbal_cmd /sim/gimbal_state
+```
+
+支持标准 ROS 重映射，例如启动参数追加
+`--ros-args -r gimbal_cmd:=/debug/command -r gimbal_state:=/debug/state`。
+
+在 `Auto_aim` 根目录加载现有构建环境后编译：
+
+```bash
+source /opt/ros/humble/setup.bash
+source /opt/intel/openvino_2024/setupvars.sh
+source install/setup.bash
+colcon build --packages-select test_pipeline --cmake-target sim_standard3_node
+```
+
+默认复用相邻 `rm_aim_sim/examples/cpp/sim_debug.hpp`。仓库不相邻时，在编译命令末尾添加
+`--cmake-args -DRM_AIM_SIM_ROOT=/absolute/path/to/rm_aim_sim`，不需要安装新的仿真 SDK。
+
+先在 `rm_aim_sim` 根目录启动图形仿真：
+
+```bash
+./run.sh -- --remote
+```
+
+再在 `Auto_aim` 根目录启动节点：
+
+```bash
+source install/setup.bash
+./build/test_pipeline/sim_standard3_node src/config/sim_standard3.yaml
+```
+
+上述 `--cmake-target` 命令只编译指定目标。若需要 `ros2 run test_pipeline sim_standard3_node`，
+先去掉 `--cmake-target sim_standard3_node`，用常规 `colcon build --packages-select test_pipeline`
+完成工作区构建与安装，再加载 `install/setup.bash`；运行时仍传入同一 YAML 文件路径。
+
+默认关闭开火；需要闭环射击时在独立配置里设置 `Shooter.auto_fire: true`。
+`--no-fire` 可强制关闭开火，`--channel=NAME` 覆盖通道，`--duration=SECONDS` 用于限时联调。
+同通道只能有一个相机/控制客户端，请退出 `control_demo`、`camera_demo` 等其他客户端。
+
+`sim.debug: true` 时上传同帧的 EKF 中心估计和检测标注图像，显示在仿真新增的两个 debug 面板。
+尚未得到有效跟踪目标时不上传伪造中心。中心取采样时的估计，不使用 MPC 外推后的中心；
+上传前加上 `gimbal.origin`，从算法的云台原点坐标换到仿真的地面原点坐标。
+默认配置匹配蓝色靶，修改阵营时同步修改 `Tracker.enemy_color`。
+
+取图和控制由主线程独占客户端，检测与跟踪在工作线程处理最新帧。
+Solver 使用每帧元数据里的实际内外参及同帧四元数；跟踪与预测统一使用仿真时间，
+墙钟用于线程调度和断流判断。暂停、重置、外部控制切换、车型或标定变化会使旧结果失效，
+下一帧重新建立跟踪；状态或观测过期时停控停火。
+
+核心算法保持原样：PnP 灯条模型高度为 55 mm，而仿真默认是 56 mm；
+算法弹道未计算枪管长度。做精确几何/命中率对比时，可在仿真场景中设置
+`target.lightbar_length=0.055`、`gimbal.barrel_length=0.0`，保持仿真重力为 `9.7833`。
+配置中的 Planner 延迟为额外延迟，仿真反馈的 `weapon.delay` 会另行加入。
+
+接口验证使用独立临时通道：
+
+```bash
+colcon build --packages-select test_pipeline --cmake-args -DBUILD_TESTING=ON
+ctest --test-dir build/test_pipeline -R sim_mailbox_roundtrip --output-on-failure
+python3 src/test_node/test/sim_integration.py \
+  --client build/test_pipeline/sim_client_test \
+  --node build/test_pipeline/sim_standard3_node
+```
+
+第二项启动独立图形仿真，验证真实像素经已有算法形成控制目标，并回传同帧 debug；
+不开火，不占用默认通道。它是接口和链路验收，不是任意场景的识别率或命中率证明。

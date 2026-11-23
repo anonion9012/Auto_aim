@@ -21,6 +21,7 @@
   <depend>auto_aim</depend>
   <depend>auto_buff</depend>
   <depend>auto_base</depend>
+  <depend>nlohmann_json</depend>
 
   <build_depend>OpenCV</build_depend>
   <exec_depend>OpenCV</exec_depend>

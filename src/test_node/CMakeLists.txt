@@ -21,6 +21,25 @@ find_package(deveice REQUIRED)
 find_package(auto_aim REQUIRED)
 find_package(auto_buff REQUIRED)
 find_package(auto_base REQUIRED)
+find_package(nlohmann_json REQUIRED)
+find_package(Threads REQUIRED)
+
+# Reuse the simulator's debug protocol companion without copying its implementation.
+set(RM_AIM_SIM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../rm_aim_sim" CACHE PATH
+  "rm_aim_sim checkout containing examples/cpp/sim_debug.hpp")
+if(NOT EXISTS "${RM_AIM_SIM_ROOT}/examples/cpp/sim_debug.hpp")
+  message(FATAL_ERROR "Set RM_AIM_SIM_ROOT to the updated rm_aim_sim checkout")
+endif()
+add_executable(sim_standard3_node src/sim_standard3_node.cpp)
+target_include_directories(sim_standard3_node PRIVATE include "${RM_AIM_SIM_ROOT}/examples/cpp")
+target_compile_definitions(sim_standard3_node PRIVATE
+  SIM_DEFAULT_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/../config/sim_standard3.yaml")
+ament_target_dependencies(sim_standard3_node rclcpp Eigen3 utils app_config autoaim_msgs)
+# Link components once; mixing them with libauto_aim.so duplicates the global logger.
+target_link_libraries(sim_standard3_node
+  auto_aim::auto_aim_detected auto_aim::auto_aim_tracker
+  auto_aim::auto_aim_planner auto_aim::auto_aim_shooter ${OpenCV_LIBS}
+  yaml-cpp nlohmann_json::nlohmann_json Threads::Threads)
 
 add_executable(deep_node
   src/test_node_deep.cpp
@@ -211,6 +230,7 @@ target_link_libraries(aimer_node
 )
 
 install(TARGETS
+  sim_standard3_node
   deep_node
   video_node
   base_hit_node
@@ -227,7 +247,16 @@ install(DIRECTORY include/
   DESTINATION include
 )
 
+install(FILES ../config/sim_standard3.yaml DESTINATION share/${PROJECT_NAME}/config)
+
 if(BUILD_TESTING)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_executable(sim_client_test test/sim_client_test.cpp)
+  target_include_directories(sim_client_test PRIVATE include "${RM_AIM_SIM_ROOT}/examples/cpp")
+  target_link_libraries(sim_client_test ${OpenCV_LIBS} nlohmann_json::nlohmann_json Threads::Threads)
+  add_test(NAME sim_mailbox_roundtrip
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/sim_integration.py
+      --client $<TARGET_FILE:sim_client_test>)
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)
