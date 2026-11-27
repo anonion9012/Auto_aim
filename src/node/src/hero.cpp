@@ -46,6 +46,7 @@ Standard3App::Standard3App(const app_config::AppConfig & app_config)
   detector_ = std::make_unique<armor_auto_aim::Detector>(app_config.detector);
   solver_ = std::make_unique<solver::Solver>(app_config.solver);
   yaw_optimizer_ = solver_->getYawOptimizer();
+  ekf_residual_pub_.enable(app_config.debug.ekf_residual, "hero_node");
   tracker_ = std::make_unique<tracker::Tracker>(app_config.tracker, *solver_);
   planner_ = std::make_unique<plan::Planner>(app_config.planner);
 
@@ -99,7 +100,10 @@ int Standard3App::run()
     auto armor = detector_->detect(rgb_image);
 
     std::list<armor_auto_aim::Armor> armor_list(armor.begin(), armor.end());
-    auto targets = tracker_->track(armor_list, timestamp);
+    utils::EkfResidualFrame residuals;
+    auto targets = tracker_->track(
+      armor_list, timestamp, true, ekf_residual_pub_ ? &residuals : nullptr);
+    ekf_residual_pub_.publish(residuals, timestamp);
 
     if (!targets.empty())
       target_queue.push(targets.front());

@@ -13,6 +13,7 @@
 #include <Eigen/Geometry>
 #include <opencv2/core.hpp>
 
+#include "ekf_residual_publisher.hpp"
 #include "app_config/app_config.hpp"
 #include "camera.hpp"
 #include "detect_node.hpp"
@@ -45,6 +46,7 @@ private:
   std::unique_ptr<solver::Solver> solver_;
   solver::YawOptimizer* yaw_optimizer_;
   std::unique_ptr<tracker::Tracker> tracker_;
+  utils::EkfResidualPublisher ekf_residual_pub_;
   std::unique_ptr<plan::Planner> planner_;
   std::unique_ptr<io::Gimbal> gimbal_;
   std::unique_ptr<shooter::Shooter> shooter_;

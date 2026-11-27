@@ -16,6 +16,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 
+#include "ekf_residual_publisher.hpp"
 #include "app_config/app_config.hpp"
 #include "camera.hpp"
 #include "detect_node.hpp"
@@ -82,6 +83,7 @@ private:
   std::unique_ptr<io::Sentry> sentry_;
   std::unique_ptr<shooter::Shooter> shooter_;
   rclcpp::Node::SharedPtr ros_node_;
+  utils::EkfResidualPublisher ekf_residual_pub_;
 
   // Debug所用的Topic
   rclcpp::Publisher<autoaim_msgs::msg::Debug>::SharedPtr debug_pub_;
