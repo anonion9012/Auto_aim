@@ -45,6 +45,7 @@ PipelineApp::PipelineApp(const app_config::AppConfig & app_config)
 : start_time_(std::chrono::steady_clock::now())
 {
   ros_node_ = std::make_shared<rclcpp::Node>("pipeline_debug_node");
+  ekf_residual_pub_.enable(app_config.debug.ekf_residual, *ros_node_);
   debug_pub_ = ros_node_->create_publisher<autoaim_msgs::msg::Debug>(
     "debug", rclcpp::QoS(10));
 
@@ -128,7 +129,10 @@ int PipelineApp::run()
 
     std::list<armor_auto_aim::Armor> armor_list(
       armor.begin(), armor.end());
-    auto targets = tracker_->track(armor_list, timestamp);
+    utils::EkfResidualFrame residuals;
+    auto targets = tracker_->track(
+      armor_list, timestamp, true, ekf_residual_pub_ ? &residuals : nullptr);
+    ekf_residual_pub_.publish(residuals, timestamp);
     if (!targets.empty())
       target_queue.push(targets.front());
     else

@@ -9,6 +9,7 @@
 #include <opencv2/opencv.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include "ekf_residual_publisher.hpp"
 #include "app_config/app_config.hpp"
 #include "detector.hpp"
 #include "camera.hpp"
@@ -43,6 +44,7 @@ private:
   std::unique_ptr<LightAimer> aimer_;
   std::unique_ptr<io::DartSimulator> dart_sim_;
   rclcpp::Node::SharedPtr ros_node_;
+  utils::EkfResidualPublisher ekf_residual_pub_;
   rclcpp::Publisher<autoaim_msgs::msg::Basehit>::SharedPtr hit_pub_;
 
   utils::PerformanceMonitor perf_monitor_;

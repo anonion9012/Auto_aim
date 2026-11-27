@@ -1,6 +1,7 @@
 #include "sim_client.hpp"
 #include "sim_debug.hpp"
 #include "app_config/app_config.hpp"
+#include "ekf_residual_publisher.hpp"
 #include "detect_node.hpp"
 #include "solver_node.hpp"
 #include "tracker.hpp"
@@ -88,6 +89,7 @@ public:
   {
     ros_node_ = std::make_shared<rclcpp::Node>("sim_standard3_node", "/sim",
       rclcpp::NodeOptions().start_parameter_services(false).start_parameter_event_publisher(false));
+    ekf_residual_pub_.enable(config_.debug.ekf_residual, *ros_node_);
     command_pub_ = ros_node_->create_publisher<autoaim_msgs::msg::GimbalCmd>("gimbal_cmd", 10);
     state_pub_ = ros_node_->create_publisher<autoaim_msgs::msg::GimbalState>("gimbal_state", 10);
     if (settings_.debug) debug_ = std::make_unique<rm_sim::DebugClient>(settings_.channel);
@@ -177,6 +179,7 @@ private:
   std::optional<SimImage> pending_;
   std::optional<Observation> observation_;
   rclcpp::Node::SharedPtr ros_node_;
+  utils::EkfResidualPublisher ekf_residual_pub_;
   rclcpp::Publisher<autoaim_msgs::msg::GimbalCmd>::SharedPtr command_pub_;
   rclcpp::Publisher<autoaim_msgs::msg::GimbalState>::SharedPtr state_pub_;
 
@@ -300,7 +303,14 @@ private:
         // Both existing YOLO implementations accept BGR; transport already converted RGB/RGBA.
         auto armors = detector_.detect(frame.bgr);
         std::list<armor_auto_aim::Armor> armor_list(armors.begin(), armors.end());
-        auto targets = tracker->track(armor_list, simulation_stamp(time));
+        const auto stamp = simulation_stamp(time);
+        utils::EkfResidualFrame residuals;
+        auto targets = tracker->track(
+          armor_list, stamp, true, ekf_residual_pub_ ? &residuals : nullptr);
+        if (!residuals.empty()) {
+          const auto stamp_ns = static_cast<int64_t>(std::llround(time * 1e9));
+          ekf_residual_pub_.publish(residuals, rclcpp::Time(stamp_ns, RCL_ROS_TIME));
+        }
         Observation observation;
         observation.frame = std::move(frame);
         if (!targets.empty()) observation.target = targets.front();

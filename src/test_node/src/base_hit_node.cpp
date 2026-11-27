@@ -27,6 +27,7 @@ BaseHitNode::BaseHitNode(const app_config::AppConfig & app_config)
 : start_time_(std::chrono::steady_clock::now())
 {
   ros_node_ = std::make_shared<rclcpp::Node>("base_hit_node");
+  ekf_residual_pub_.enable(app_config.debug.ekf_residual, *ros_node_);
   hit_pub_ = ros_node_->create_publisher<autoaim_msgs::msg::Basehit>(
     "center", rclcpp::QoS(10)
   );
@@ -116,7 +117,10 @@ int BaseHitNode::run()
       auto track_timer = perf_monitor_.create_timer("track");
       // 加上处理延迟（35ms），让目标估计器预测到实际处理完成的时刻
       auto adjusted_timestamp = timestamp + std::chrono::milliseconds(35);
-      targets = tracker_->track(detections, adjusted_timestamp);
+      utils::EkfResidualFrame residuals;
+      targets = tracker_->track(
+        detections, adjusted_timestamp, ekf_residual_pub_ ? &residuals : nullptr);
+      ekf_residual_pub_.publish(residuals, timestamp);
       track_timer.set_success(true);
     }
 
