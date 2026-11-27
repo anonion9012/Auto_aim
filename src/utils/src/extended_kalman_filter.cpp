@@ -36,15 +36,17 @@ Eigen::VectorXd ExtendedKalmanFilter::predict(
 
 Eigen::VectorXd ExtendedKalmanFilter::update(
   const Eigen::VectorXd & z, const Eigen::MatrixXd & H, const Eigen::MatrixXd & R,
-  std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract)
+  std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract,
+  const EkfResidualRecorder & recorder)
 {
-  return update(z, H, R, [&](const Eigen::VectorXd & x) { return H * x; }, z_subtract);
+  return update(z, H, R, [&](const Eigen::VectorXd & x) { return H * x; }, z_subtract, recorder);
 }
 
 Eigen::VectorXd ExtendedKalmanFilter::update(
   const Eigen::VectorXd & z, const Eigen::MatrixXd & H, const Eigen::MatrixXd & R,
   std::function<Eigen::VectorXd(const Eigen::VectorXd &)> h,
-  std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract)
+  std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract,
+  const EkfResidualRecorder & recorder)
 {
   Eigen::VectorXd x_prior = x;
   Eigen::MatrixXd K = P * H.transpose() * (H * P * H.transpose() + R).inverse();
@@ -53,7 +55,8 @@ Eigen::VectorXd ExtendedKalmanFilter::update(
   // https://github.com/rlabbe/Kalman-and-Bayesian-Filters-in-Python/blob/master/07-Kalman-Filter-Math.ipynb
   P = (I - K * H) * P * (I - K * H).transpose() + K * R * K.transpose();
 
-  x = x_add(x, K * z_subtract(z, h(x)));
+  const Eigen::VectorXd innovation = z_subtract(z, h(x));
+  x = x_add(x, K * innovation);
 
   /// 卡方检验
   Eigen::VectorXd residual = z_subtract(z, h(x));
@@ -80,15 +83,16 @@ Eigen::VectorXd ExtendedKalmanFilter::update(
   int recent_failures = std::accumulate(recent_nis_failures.begin(), recent_nis_failures.end(), 0);
   double recent_rate = static_cast<double>(recent_failures) / recent_nis_failures.size();
 
-  data["residual_cx"] = residual[0];
-  data["residual_cy"] = residual[1];
-  data["residual_w"] = residual[2];
-  data["residual_h"] = residual[3];
+  data["residual_cx"] = residual.size() > 0 ? residual[0] : 0.0;
+  data["residual_cy"] = residual.size() > 1 ? residual[1] : 0.0;
+  data["residual_w"] = residual.size() > 2 ? residual[2] : 0.0;
+  data["residual_h"] = residual.size() > 3 ? residual[3] : 0.0;
   data["nis"] = nis;
   data["nees"] = nees;
   data["recent_nis_failures"] = recent_rate;
 
+  recorder.record(innovation);
   return x;
 }
 
-}  // namespace 
+}  // namespace utils

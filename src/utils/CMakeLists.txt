@@ -14,6 +14,7 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(autoaim_msgs REQUIRED)
 find_package(OpenCV REQUIRED)
 find_package(yaml-cpp REQUIRED)
 find_package(Eigen3 REQUIRED)
@@ -27,6 +28,7 @@ add_library(${PROJECT_NAME} STATIC
   src/video.cpp
   src/ransac_sine_fitter.cpp
   src/extended_kalman_filter.cpp
+  src/ekf_residual_publisher.cpp
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC
@@ -52,6 +54,7 @@ target_link_libraries(${PROJECT_NAME}
 
 ament_target_dependencies(${PROJECT_NAME}
   rclcpp
+  autoaim_msgs
 )
 
 add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
@@ -75,6 +78,7 @@ ament_export_libraries(
 # 导出依赖
 ament_export_dependencies(
   rclcpp
+  autoaim_msgs
   OpenCV
   Eigen3
   yaml-cpp

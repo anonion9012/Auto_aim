@@ -18,6 +18,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>fmt</depend>
+  <depend>autoaim_msgs</depend>
   <!-- 构建依赖 -->
   <build_depend>rclcpp</build_depend>
   

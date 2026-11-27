@@ -6,6 +6,8 @@
 #include <functional>
 #include <map>
 
+#include "ekf_residual.hpp"
+
 namespace utils
 {
 class ExtendedKalmanFilter
@@ -30,13 +32,15 @@ public:
   Eigen::VectorXd update(
     const Eigen::VectorXd & z, const Eigen::MatrixXd & H, const Eigen::MatrixXd & R,
     std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract =
-      [](const Eigen::VectorXd & a, const Eigen::VectorXd & b) { return a - b; });
+      [](const Eigen::VectorXd & a, const Eigen::VectorXd & b) { return a - b; },
+    const EkfResidualRecorder & recorder = {});
 
   Eigen::VectorXd update(
     const Eigen::VectorXd & z, const Eigen::MatrixXd & H, const Eigen::MatrixXd & R,
     std::function<Eigen::VectorXd(const Eigen::VectorXd &)> h,
     std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract =
-      [](const Eigen::VectorXd & a, const Eigen::VectorXd & b) { return a - b; });
+      [](const Eigen::VectorXd & a, const Eigen::VectorXd & b) { return a - b; },
+    const EkfResidualRecorder & recorder = {});
 
   std::map<std::string, double> data;  //卡方检验数据
   std::deque<int> recent_nis_failures{0};
