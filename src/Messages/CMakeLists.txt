@@ -16,6 +16,9 @@ find_package(sensor_msgs REQUIRED)
 # 生成消息接口
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Debug.msg"
+  "msg/EkfResidualComponent.msg"
+  "msg/EkfResidualUpdate.msg"
+  "msg/EkfResidualFrame.msg"
   "msg/Target.msg"
   "msg/Outpost.msg"
   "msg/Orienta.msg"
