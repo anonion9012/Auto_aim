@@ -165,6 +165,7 @@ ament_target_dependencies(deveice_imu
 # ====================================================================================
 add_library(deveice_lower_dart STATIC
   lower_dart/src/lower_dart.cpp
+  lower_dart/src/dart_protocol.cpp
   lower_dart/src/dart_simulator.cpp
 )
 add_library(deveice::lower_dart ALIAS deveice_lower_dart)

@@ -5,6 +5,12 @@
 
 namespace io
 {
+namespace
+{
+constexpr size_t SERIAL_CHUNK = 256;         // 每次读串口的最大字节数
+constexpr int64_t ONLINE_TIMEOUT_MS = 1000;  // 1s 内无帧视为离线
+}  // namespace
+
 Dart::Dart(const app_config::DartConfig & config)
 {
   const std::string & com_port = config.com_port;
@@ -58,140 +64,250 @@ std::string Dart::str(DartMode mode) const
   }
 }
 
+bool Dart::online() const
+{
+  const auto last = std::chrono::steady_clock::time_point(
+    std::chrono::steady_clock::duration(last_rx_time_.load()));
+  if (last == std::chrono::steady_clock::time_point()) {
+    return false;  // 从未收到过数据
+  }
+  return std::chrono::steady_clock::now() - last <
+         std::chrono::milliseconds(ONLINE_TIMEOUT_MS);
+}
 
-
-// void Dart::push_quaternion(const Eigen::Quaterniond& q, std::chrono::steady_clock::time_point t)
-// {
-//   queue_.push({q, t});
-// }
-
-// size_t Dart::queue_size() const
-// {
-//   return queue_.size();  // ThreadSafeQueue需要有size()方法
-// }
-
+dart_proto::Parser::Stats Dart::proto_stats() const
+{
+  std::lock_guard<std::mutex> lock(parser_mutex_);
+  return parser_.stats();
+}
 
 void Dart::send(float yaw_error, int target_status)
 {
-  tx_data_.yaw_error = yaw_error;
-  tx_data_.target_status = target_status;
+  // 兼容旧接口：target_status=0（Lost）发送瞄准停止，否则发送瞄准动作（yaw, pitch=0）
+  uint8_t frame[dart_proto::MAX_FRAME_SIZE];
+  size_t n = 0;
+  const uint8_t seq = tx_seq_.fetch_add(1);
+  if (target_status == 0) {
+    n = dart_proto::pack_action(seq, dart_proto::Action::AIM_STOP, frame, sizeof(frame));
+  } else {
+    n = dart_proto::pack_action_aim(seq, static_cast<float>(yaw_error), 0.0f, frame, sizeof(frame));
+  }
 
+  if (n == 0 || reconnecting_ || !serial_.isOpen()) {
+    return;
+  }
 
-  if (reconnecting_ || !serial_.isOpen()) return;  // 重连中或串口未打开时直接返回
-
-  std::lock_guard<std::mutex> lock(serial_mutex_);  // 加锁保护串口写
+  std::lock_guard<std::mutex> lock(serial_mutex_);
   try {
-    serial_.write(reinterpret_cast<uint8_t *>(&tx_data_), sizeof(tx_data_));
+    serial_.write(frame, n);
   } catch (const std::exception & e) {
     utils::logger()->warn("[Dart] Failed to write serial: {}", e.what());
   }
 }
 
-bool Dart::read_serial(uint8_t * buffer, size_t size)
+void Dart::send_frame(uint8_t type, const uint8_t * payload, size_t len)
 {
-  std::lock_guard<std::mutex> lock(serial_mutex_);  // 加锁保护串口读
+  uint8_t frame[dart_proto::MAX_FRAME_SIZE];
+  const uint8_t seq = tx_seq_.fetch_add(1);
+  const size_t n = dart_proto::pack(type, seq, payload, len, frame, sizeof(frame));
+  if (n == 0 || reconnecting_ || !serial_.isOpen()) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(serial_mutex_);
   try {
-    return serial_.read(buffer, size) == size;
+    serial_.write(frame, n);
   } catch (const std::exception & e) {
-    return false;
+    utils::logger()->warn("[Dart] Failed to write serial: {}", e.what());
   }
 }
 
 void Dart::read_thread()
 {
   utils::logger()->info("[Dart] read_thread started.");
-  int error_count = 0;
+  int error_count = 0;  // 连续串口读异常计数
+
+  uint8_t chunk[SERIAL_CHUNK];
 
   while (!quit_) {
-    if (error_count > 100) {  // 降低阈值，只有真正的错误才累加
-      error_count = 0;
-      utils::logger()->warn("[Dart] Too many errors, attempting to reconnect...");
-      reconnect();
-      continue;
+    // 读一块数据（短读也接受，剩余数据下一轮继续）
+    size_t n = 0;
+    bool read_error = false;
+    {
+      std::lock_guard<std::mutex> lock(serial_mutex_);
+      try {
+        n = serial_.read(chunk, sizeof(chunk));
+      } catch (const std::exception &) {
+        read_error = true;
+      }
     }
 
-    // 读取帧头
-    if (!read_serial(reinterpret_cast<uint8_t *>(&rx_data_), sizeof(rx_data_.head))) {
-      // 读不到数据是正常的（电控未发送），不累加错误
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));  // 等待数据
+    if (read_error) {
+      // 串口异常（拔线等），连续出错则触发重连
+      if (++error_count > 100) {
+        error_count = 0;
+        utils::logger()->warn("[Dart] Too many read errors, attempting to reconnect...");
+        reconnect();
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
       continue;
     }
-
-    // 验证帧头为 'G', 'V'
-    if (rx_data_.head[0] != 'D' || rx_data_.head[1] != 'V') {
-      error_count++;  // 收到错误数据，累加错误
-      continue;
-    }
-
-    // 读取除帧头外的剩余数据
-    if (!read_serial(
-          reinterpret_cast<uint8_t *>(&rx_data_) + sizeof(rx_data_.head),
-          sizeof(rx_data_) - sizeof(rx_data_.head))) {
-      error_count++;  // 帧头对了但读不到后续数据，累加错误
-      continue;
-    }
-
-    // 验证帧尾为 'G'
-    if (rx_data_.tail != 'D') {
-      error_count++;  // 帧尾校验失败，累加错误
-      // 由于 packed 结构体，需要先复制到临时变量
-    //   float yaw_tmp = rx_data_.yaw;
-    //   float pitch_tmp = rx_data_.pitch;
-      // utils::logger()->debug(
-      //   "[Dart] Frame tail check failed. Expected 'G'(0x47), got 0x{:02X}. "
-      //   "Received data size: {} bytes. Data: mode={}, yaw={:.3f}, pitch={:.3f}",
-      //   static_cast<unsigned char>(rx_data_.tail), sizeof(rx_data_),
-      //   rx_data_.mode, yaw_tmp, pitch_tmp);
-      continue;
-    }
-
-    // 数据包有效，清空错误计数
     error_count = 0;
 
-    // 获取当前时间戳
-    auto now = std::chrono::steady_clock::now();
+    if (n == 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      continue;
+    }
 
-    // 更新飞镖状态
+    // 逐字节喂入协议解析器（解析器内部自动滑窗搜帧头、校验 CRC16/TAIL）
     {
-      std::lock_guard<std::mutex> lock(mutex_);
-
-      state_.number_count = rx_data_.number;
-      state_.dune_status = rx_data_.dune;
-      state_.dune_status = 0;
-      state_.mode = rx_data_.mode;
-
-      // 更新最新数据和时间戳
-      latest_rx_data_ = rx_data_;
-      latest_timestamp_ = now;
-
-      // 添加到时间戳缓存
-      timestamp_cache_.push_back({now, rx_data_});
-
-      // 定期清理过时数据（每100次成功读取清理一次）
-      static int push_count = 0;
-      if (++push_count % 100 == 0) {
-        clean_old_data();
-      }
-
-      switch (rx_data_.mode) {
-      case 0:
-        mode_ = DartMode::IDLE;
-        break;
-      case 1:
-        mode_ = DartMode::AUTO_AIM;
-        break;
-      case 2:
-        mode_ = DartMode::RECORD;
-        break;
-      default:
-        mode_ = DartMode::IDLE;
-        utils::logger()->warn("[Dart] Invalid mode: {}", rx_data_.mode);
-        break;
+      std::lock_guard<std::mutex> lock(parser_mutex_);
+      for (size_t i = 0; i < n; ++i) {
+        if (parser_.feed(chunk[i]) == dart_proto::Parser::Result::GOT_FRAME) {
+          handle_frame(parser_.take_frame());
+        }
       }
     }
   }
 
   utils::logger()->info("[Dart] read_thread stopped.");
+}
+
+void Dart::handle_frame(dart_proto::Frame frame)
+{
+  // 任何一帧都算在线信号
+  last_rx_time_.store(std::chrono::steady_clock::now().time_since_epoch().count());
+
+  // 版本告警（视觉端应收下位机 V1）
+  if (frame.ver != dart_proto::VER_LOWER && !ver_alarm_logged_.exchange(true)) {
+    utils::logger()->warn(
+      "[Dart] Protocol version mismatch! received ver=0x{:02X}, expect 0x{:02X} (lower machine V1). "
+      "Check both sides use the same protocol version.",
+      frame.ver, dart_proto::VER_LOWER);
+  }
+
+  // Seq 丢帧检测
+  if (has_rx_seq_) {
+    const uint8_t expected = static_cast<uint8_t>(last_rx_seq_ + 1);
+    if (frame.seq != expected) {
+      ++seq_gaps_;
+      utils::logger()->debug(
+        "[Dart] Seq gap detected: expected 0x{:02X}, got 0x{:02X} (gap count: {})",
+        expected, frame.seq, seq_gaps_);
+    }
+  }
+  last_rx_seq_ = frame.seq;
+  has_rx_seq_ = true;
+
+  switch (frame.type) {
+    case dart_proto::HEARTBEAT_ACK: {
+      dart_proto::HeartbeatAck ack;
+      if (dart_proto::decode_heartbeat_ack(frame, ack)) {
+        const uint32_t uptime = ack.uptime_sec;  // packed 字段先拷贝，避免未对齐引用
+        utils::logger()->debug(
+          "[Dart] Heartbeat ack: device_state={}, ver=0x{:02X}, uptime={}s",
+          static_cast<int>(ack.device_state), ack.protocol_version, uptime);
+      } else {
+        utils::logger()->warn("[Dart] HEARTBEAT_ACK payload size mismatch: {}", frame.payload.size());
+      }
+      break;
+    }
+
+    case dart_proto::SYS_STATUS: {
+      dart_proto::SysStatus s;
+      if (!dart_proto::decode_sys_status(frame, s)) {
+        utils::logger()->warn("[Dart] SYS_STATUS payload size mismatch: {}", frame.payload.size());
+        break;
+      }
+      std::lock_guard<std::mutex> lock(mutex_);
+
+      state_.number_count = s.dart_number;
+      state_.mode = static_cast<uint8_t>(s.mode);
+      switch (s.mode) {
+        case dart_proto::Mode::IDLE:
+          mode_ = DartMode::IDLE;
+          break;
+        case dart_proto::Mode::AUTO_AIM:
+          mode_ = DartMode::AUTO_AIM;
+          break;
+        case dart_proto::Mode::RECORD:
+          mode_ = DartMode::RECORD;
+          break;
+        default:
+          mode_ = DartMode::IDLE;
+          utils::logger()->warn("[Dart] Invalid mode from lower: {}", static_cast<int>(s.mode));
+          break;
+      }
+
+      latest_view_.mode = static_cast<uint8_t>(s.mode);
+      latest_view_.status = static_cast<uint8_t>(s.system_status);
+      latest_view_.number = s.dart_number;
+      // dune 由 0x21 维护，此处不动
+      timestamp_cache_.push_back({std::chrono::steady_clock::now(), latest_view_});
+      clean_old_data();
+      break;
+    }
+
+    case dart_proto::LAUNCHER_STATUS: {
+      dart_proto::LauncherStatusFrame l;
+      if (!dart_proto::decode_launcher_status(frame, l)) {
+        utils::logger()->warn("[Dart] LAUNCHER_STATUS payload size mismatch: {}", frame.payload.size());
+        break;
+      }
+      std::lock_guard<std::mutex> lock(mutex_);
+      state_.dune_status = l.fire_locked;  // 新协议无舱门字段，暂由 fire_locked 映射
+      latest_view_.dune = l.fire_locked;
+      utils::logger()->debug(
+        "[Dart] Launcher: status={}, stage={}, motor={}, fire_locked={}",
+        static_cast<int>(l.launcher_status), static_cast<int>(l.launcher_stage),
+        l.motor_status, l.fire_locked);
+      break;
+    }
+
+    case dart_proto::AIM_STATUS: {
+      dart_proto::AimStatusFrame a;
+      if (!dart_proto::decode_aim_status(frame, a)) {
+        utils::logger()->warn("[Dart] AIM_STATUS payload size mismatch: {}", frame.payload.size());
+        break;
+      }
+      const float yaw = a.yaw_pos, yaw_vel = a.yaw_vel;      // packed 字段先拷贝
+      const float pitch = a.pitch_pos, pitch_vel = a.pitch_vel;
+      utils::logger()->debug(
+        "[Dart] Aim: yaw={:.3f}({:.2f}rad/s) pitch={:.3f}({:.2f}rad/s) status={}",
+        yaw, yaw_vel, pitch, pitch_vel, static_cast<int>(a.aim_status));
+      break;
+    }
+
+    case dart_proto::CTRL_STATUS: {
+      dart_proto::CtrlStatusFrame c;
+      if (!dart_proto::decode_ctrl_status(frame, c)) {
+        utils::logger()->warn("[Dart] CTRL_STATUS payload empty");
+        break;
+      }
+      utils::logger()->debug("[Dart] Ctrl state: {}", static_cast<int>(c.state));
+      break;
+    }
+
+    case dart_proto::ERROR_ACK: {
+      dart_proto::ErrorAck e;
+      if (dart_proto::decode_error_ack(frame, e)) {
+        const uint16_t detail = e.detail;  // packed 字段先拷贝
+        utils::logger()->warn(
+          "[Dart] Lower rejected frame 0x{:02X}: {} (0x{:02X}), detail=0x{:04X}",
+          e.ref_type, dart_proto::error_name(e.error_code),
+          static_cast<int>(e.error_code), detail);
+      } else {
+        utils::logger()->warn("[Dart] ERROR_ACK payload size mismatch: {}", frame.payload.size());
+      }
+      break;
+    }
+
+    default:
+      utils::logger()->warn("[Dart] Unhandled frame type 0x{:02X} ({}), len={}",
+                            frame.type, dart_proto::type_name(frame.type), frame.payload.size());
+      break;
+  }
 }
 
 void Dart::reconnect()
@@ -215,6 +331,7 @@ void Dart::reconnect()
         serial_.open();
       }
       utils::logger()->info("[Dart] Reconnected serial successfully.");
+      has_rx_seq_ = false;  // 重连后重新对齐接收序号
       break;
     } catch (const std::exception & e) {
       utils::logger()->warn("[Dart] Reconnect failed: {}", e.what());
@@ -230,14 +347,14 @@ DartToVision Dart::get_nearest_state(std::chrono::steady_clock::time_point t)
 
   // 如果缓存为空，返回最新数据
   if (timestamp_cache_.empty()) {
-    return latest_rx_data_;
+    return latest_view_;
   }
 
   // 在缓存中查找距离时间戳 t 最近的数据
   auto min_diff = std::chrono::steady_clock::duration::max();
-  DartToVision result = latest_rx_data_;
+  DartToVision result = latest_view_;
 
-  for (const auto& [ts, data] : timestamp_cache_) {
+  for (const auto & [ts, data] : timestamp_cache_) {
     auto diff = std::chrono::duration_cast<std::chrono::milliseconds>(
       std::chrono::abs(ts - t));
     if (diff < min_diff) {

@@ -17,15 +17,12 @@ DartSimulator::DartSimulator()
 
 DartToVision DartSimulator::get_nearest_state(std::chrono::steady_clock::time_point)
 {
-  // 构造模拟的下位机数据
+  // 构造模拟的下位机状态视图（新协议兼容结构）
   DartToVision data;
-  data.head[0] = 'D';
-  data.head[1] = 'V';
   data.mode = dart_mode_;
   data.status = 0;
   data.number = dart_number_;
   data.dune = dune_status_;
-  data.tail = 'D';
 
   return data;
 }
