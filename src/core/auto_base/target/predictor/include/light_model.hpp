@@ -23,7 +23,8 @@ public:
   void predict(std::chrono::steady_clock::time_point t);
   void predict(double dt);
 
-  void update(const OpenvinoInfer::GreenLight & detection);
+  void update(
+    const OpenvinoInfer::GreenLight & detection, utils::EkfResidualFrame * residuals = nullptr);
 
   Eigen::VectorXd ekf_x() const;
 

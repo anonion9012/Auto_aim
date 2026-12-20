@@ -40,7 +40,8 @@ public:
 
   void predict(std::chrono::steady_clock::time_point t);
   void predict(double dt);
-  void update(const solver::Armor_pose & armor_pose);
+  void update(
+    const solver::Armor_pose & armor_pose, utils::EkfResidualFrame * residuals = nullptr);
 
   Eigen::VectorXd ekf_x() const;
   const motion_model::ExtendedKalmanFilter & ekf() const;
@@ -82,7 +83,8 @@ private:
   double get_predicted_z(int id) const;  // 保留用于调试
 
   // 4维观测更新 [yaw, pitch, distance, angle]（间接耦合方式）
-  void update_ypda(const solver::Armor_pose & armor_pose, int id);
+  void update_ypda(
+    const solver::Armor_pose & armor_pose, int id, utils::EkfResidualFrame * residuals);
 
   Eigen::Vector3d h_armor_xyz(const Eigen::VectorXd & x, int id) const;
   Eigen::MatrixXd h_jacobian(const Eigen::VectorXd & x, int id) const;

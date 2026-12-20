@@ -242,3 +242,6 @@ Base_Hit:
   device: "CPU"
   score_threshold: 0.6
   nms_threshold: 0.3
+
+Debug:
+  ekf_residual: false  # 发布 EKF 观测帧创新量

@@ -17,7 +17,8 @@ class Predictor
 {
 public:
   Predictor(){};
-  virtual void update(double angle, double nowtime) = 0;  // 纯虚函数
+  virtual void update(
+    double angle, double nowtime, utils::EkfResidualFrame * residuals = nullptr) = 0;  // 纯虚函数
   virtual double predict(double delta_time) = 0;          // 纯虚函数
   virtual bool is_unsolve() const = 0;                    // 纯虚函数
   virtual Eigen::VectorXd getX_best() const = 0;          // 纯虚函数
@@ -66,7 +67,8 @@ public:
     ekf = utils::ExtendedKalmanFilter(x0, P0);
   }
 
-  virtual void update(double angle, double nowtime) override
+  virtual void update(
+    double angle, double nowtime, utils::EkfResidualFrame * residuals = nullptr) override
   {
     // [angle]
     // [w    ]   w=CV_PI/6
@@ -109,7 +111,8 @@ public:
     // 更新状态，假设测量到的角度为当前状态的第一个元素
     Eigen::VectorXd z(1);
     z << angle;
-    X_best = ekf.update(z, H, R);
+    X_best = ekf.update(z, H, R, [](const auto & a, const auto & b) { return a - b; },
+      {residuals, "auto_buff/small_angle", {{"angle", "rad"}}});
 
     // 更新lasttime lastangle
     lasttime = nowtime;
@@ -188,7 +191,8 @@ public:
     ekf =  utils::ExtendedKalmanFilter(x0, P0);
   }
 
-  virtual void update(double angle, double nowtime) override
+  virtual void update(
+    double angle, double nowtime, utils::EkfResidualFrame * residuals = nullptr) override
   {
     // 初始化angle
     if (first_in) {
@@ -243,7 +247,8 @@ public:
     // 更新状态
     Eigen::VectorXd z(1);
     z << angle;
-    X_best = ekf.update(z, H, R);
+    X_best = ekf.update(z, H, R, [](const auto & a, const auto & b) { return a - b; },
+      {residuals, "auto_buff/big_angle", {{"angle", "rad"}}});
 
     // 更新lasttime lastangle
     lasttime = nowtime;
@@ -311,7 +316,7 @@ public:
     ekf = utils::ExtendedKalmanFilter(x0, P0);
   }
 
-  void kalman(Eigen::Vector3d & XYZ)
+  void kalman(Eigen::Vector3d & XYZ, utils::EkfResidualFrame * residuals = nullptr)
   {
     if (first_in) {
       first_in = false;
@@ -326,7 +331,8 @@ public:
     // 更新状态
     Eigen::VectorXd z(3);
     z << XYZ[0], XYZ[1], XYZ[2];
-    X_best = ekf.update(z, H, R);
+    X_best = ekf.update(z, H, R, [](const auto & a, const auto & b) { return a - b; },
+      {residuals, "auto_buff/xyz", {{"x", "m"}, {"y", "m"}, {"z", "m"}}});
 
 // #ifdef PLOTJUGGLER
 //     nlohmann::json json_obj;

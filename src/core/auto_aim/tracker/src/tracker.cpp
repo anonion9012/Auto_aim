@@ -58,7 +58,8 @@ std::string Tracker::state() const { return state_; }
 std::list<TargetVariant> Tracker::track(
   std::list<Armors> & armors,
   std::chrono::steady_clock::time_point t,
-  bool use_enemy_color)
+  bool use_enemy_color,
+  utils::EkfResidualFrame * residuals)
 {
   auto dt = utils::delta_time(t, last_timestamp_);
   last_timestamp_ = t;
@@ -97,7 +98,7 @@ std::list<TargetVariant> Tracker::track(
   if (state_ == "lost") {
     found = set_target(armors, t);
   } else {
-    found = update_target(armors, t);
+    found = update_target(armors, t, residuals);
   }
 
   state_machine(found);
@@ -332,8 +333,9 @@ bool Tracker::set_target(std::list<Armors> & armors,
   return true;
 }
 
-bool Tracker::update_target(std::list<Armors> & armors,
-                           std::chrono::steady_clock::time_point t)
+bool Tracker::update_target(
+  std::list<Armors> & armors, std::chrono::steady_clock::time_point t,
+  utils::EkfResidualFrame * residuals)
 {
   // 先进行预测
   std::visit([t](auto & target) { target.predict(t); }, target_);
@@ -371,7 +373,7 @@ bool Tracker::update_target(std::list<Armors> & armors,
   }
 
   // 更新目标状态
-  std::visit([&armor_pose](auto & target) { target.update(armor_pose); }, target_);
+  std::visit([&](auto & target) { target.update(armor_pose, residuals); }, target_);
 
   return true;
 }

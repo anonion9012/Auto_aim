@@ -36,15 +36,17 @@ Eigen::VectorXd ExtendedKalmanFilter::predict(
 
 Eigen::VectorXd ExtendedKalmanFilter::update(
   const Eigen::VectorXd & z, const Eigen::MatrixXd & H, const Eigen::MatrixXd & R,
-  std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract)
+  std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract,
+  const utils::EkfResidualRecorder & recorder)
 {
-  return update(z, H, R, [&](const Eigen::VectorXd & x) { return H * x; }, z_subtract);
+  return update(z, H, R, [&](const Eigen::VectorXd & x) { return H * x; }, z_subtract, recorder);
 }
 
 Eigen::VectorXd ExtendedKalmanFilter::update(
   const Eigen::VectorXd & z, const Eigen::MatrixXd & H, const Eigen::MatrixXd & R,
   std::function<Eigen::VectorXd(const Eigen::VectorXd &)> h,
-  std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract)
+  std::function<Eigen::VectorXd(const Eigen::VectorXd &, const Eigen::VectorXd &)> z_subtract,
+  const utils::EkfResidualRecorder & recorder)
 {
   Eigen::VectorXd x_prior = x;
   Eigen::MatrixXd K = P * H.transpose() * (H * P * H.transpose() + R).inverse();
@@ -53,7 +55,8 @@ Eigen::VectorXd ExtendedKalmanFilter::update(
   // https://github.com/rlabbe/Kalman-and-Bayesian-Filters-in-Python/blob/master/07-Kalman-Filter-Math.ipynb
   P = (I - K * H) * P * (I - K * H).transpose() + K * R * K.transpose();
 
-  x = x_add(x, K * z_subtract(z, h(x)));
+  const Eigen::VectorXd innovation = z_subtract(z, h(x));
+  x = x_add(x, K * innovation);
 
   /// 卡方检验
   Eigen::VectorXd residual = z_subtract(z, h(x));
@@ -88,7 +91,8 @@ Eigen::VectorXd ExtendedKalmanFilter::update(
   data["nees"] = nees;
   data["recent_nis_failures"] = recent_rate;
 
+  recorder.record(innovation);
   return x;
 }
 
-}  // namespace 
+}  // namespace motion_model

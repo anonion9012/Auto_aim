@@ -36,7 +36,7 @@ public:
   std::list<TargetVariant> track(
     std::list<Armors> & armors,
     std::chrono::steady_clock::time_point t,
-    bool use_enemy_color = true);
+    bool use_enemy_color = true, utils::EkfResidualFrame * residuals = nullptr);
 
 private:
   solver::Solver & solver_;
@@ -76,8 +76,9 @@ private:
   void state_machine(bool found);
   bool set_target(std::list<Armors> & armors,
                   std::chrono::steady_clock::time_point t);
-  bool update_target(std::list<Armors> & armors,
-                     std::chrono::steady_clock::time_point t);
+  bool update_target(
+    std::list<Armors> & armors, std::chrono::steady_clock::time_point t,
+    utils::EkfResidualFrame * residuals);
 };
 
 }  // namespace tracker

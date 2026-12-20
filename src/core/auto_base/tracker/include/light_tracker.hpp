@@ -22,7 +22,8 @@ public:
 
   std::list<LightTarget*> track(
     const std::vector<OpenvinoInfer::GreenLight> & detections,
-    std::chrono::steady_clock::time_point t);
+    std::chrono::steady_clock::time_point t,
+    utils::EkfResidualFrame * residuals = nullptr);
 
   std::string state() const;
 
@@ -47,7 +48,8 @@ private:
 
   bool update_target(
     const std::vector<OpenvinoInfer::GreenLight> & detections,
-    std::chrono::steady_clock::time_point t);
+    std::chrono::steady_clock::time_point t,
+    utils::EkfResidualFrame * residuals);
 
   OpenvinoInfer::GreenLight * find_best_detection(
     std::vector<OpenvinoInfer::GreenLight> & detections);

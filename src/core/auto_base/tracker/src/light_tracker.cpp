@@ -27,7 +27,8 @@ std::string LightTracker::state() const { return state_; }
 
 std::list<LightTarget*> LightTracker::track(
   const std::vector<OpenvinoInfer::GreenLight> & detections,
-  std::chrono::steady_clock::time_point t)
+  std::chrono::steady_clock::time_point t,
+  utils::EkfResidualFrame * residuals)
 {
   // 计算时间间隔
   auto dt = utils::delta_time(t, last_timestamp_);
@@ -50,7 +51,7 @@ std::list<LightTarget*> LightTracker::track(
   if (state_ == "lost") {
     found = set_target(detections, t);
   } else {
-    found = update_target(detections, t);
+    found = update_target(detections, t, residuals);
   }
 
   // 执行状态转移
@@ -170,7 +171,8 @@ bool LightTracker::set_target(
 
 bool LightTracker::update_target(
   const std::vector<OpenvinoInfer::GreenLight> & detections,
-  std::chrono::steady_clock::time_point t)
+  std::chrono::steady_clock::time_point t,
+  utils::EkfResidualFrame * residuals)
 {
   if (!target_) {
     return false;
@@ -189,7 +191,7 @@ bool LightTracker::update_target(
     const_cast<std::vector<OpenvinoInfer::GreenLight> &>(detections));
 
   if (best_detection != nullptr) {
-    target_->update(*best_detection);
+    target_->update(*best_detection, residuals);
     return true;
   }
 

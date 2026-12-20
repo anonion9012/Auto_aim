@@ -81,3 +81,6 @@ Planner:
   decision_speed: 7
   high_speed_delay_time: 0       # 额外延迟；weapon.delay 由仿真反馈单独加入
   low_speed_delay_time: 0
+
+Debug:
+  ekf_residual: false  # 发布 EKF 观测帧创新量

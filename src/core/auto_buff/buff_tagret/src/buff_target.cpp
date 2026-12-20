@@ -49,7 +49,8 @@ Eigen::VectorXd Target::ekf_x() const { return ekf_.x; }
 SmallTarget::SmallTarget() : Target() {}
 
 void SmallTarget::get_target(
-  const std::optional<PowerRune> & p, std::chrono::steady_clock::time_point & timestamp)
+  const std::optional<PowerRune> & p, std::chrono::steady_clock::time_point & timestamp,
+  utils::EkfResidualFrame * residuals)
 {
   // 如果没有识别，退出函数
   static int lost_cn = 0;
@@ -80,7 +81,7 @@ void SmallTarget::get_target(
 
   // kalman update
   unsolvable_ = false;
-  update(time_gap, p.value());
+  update(time_gap, p.value(), residuals);
 
   // 处理发散
   if (std::abs(ekf_.x[6]) > SMALL_W + CV_PI / 18 || std::abs(ekf_.x[6]) < SMALL_W - CV_PI / 18) {
@@ -184,7 +185,8 @@ void SmallTarget::init(double nowtime, const PowerRune & p)
   ekf_ = utils::ExtendedKalmanFilter(x0_, P0_, x_add);
 }
 
-void SmallTarget::update(double nowtime, const PowerRune & p)
+void SmallTarget::update(
+  double nowtime, const PowerRune & p, utils::EkfResidualFrame * residuals)
 {
   // [R_yaw]     angle0
   // [v_R_yaw]
@@ -257,7 +259,9 @@ void SmallTarget::update(double nowtime, const PowerRune & p)
 
   Eigen::VectorXd z1{{R_ypd[0], R_ypd[1], R_ypd[2], ypr[2]}};  // R_ypd roll
 
-  ekf_.update(z1, H1, R1, z_subtract1);
+  ekf_.update(z1, H1, R1, z_subtract1,
+    {residuals, "auto_buff/small/center",
+      {{"yaw", "rad"}, {"pitch", "rad"}, {"distance", "m"}, {"roll", "rad"}}});
 
   ///2.
 
@@ -295,7 +299,9 @@ void SmallTarget::update(double nowtime, const PowerRune & p)
 
   Eigen::VectorXd z2{{B_ypd[0], B_ypd[1], B_ypd[2]}};
 
-  ekf_.update(z2, H2, R2, h2, z_subtract2);
+  ekf_.update(z2, H2, R2, h2, z_subtract2,
+    {residuals, "auto_buff/small/blade",
+      {{"yaw", "rad"}, {"pitch", "rad"}, {"distance", "m"}}});
 
   // 更新lasttime
   lasttime_ = nowtime;
@@ -359,7 +365,8 @@ Eigen::MatrixXd SmallTarget::h_jacobian() const
 BigTarget::BigTarget() : Target(), spd_fitter_(100, 0.5, 1.884, 2.000) {}
 
 void BigTarget::get_target(
-  const std::optional<PowerRune> & p, std::chrono::steady_clock::time_point & timestamp)
+  const std::optional<PowerRune> & p, std::chrono::steady_clock::time_point & timestamp,
+  utils::EkfResidualFrame * residuals)
 {
   // 如果没有识别，退出函数
   static int lost_cn = 0;
@@ -390,7 +397,7 @@ void BigTarget::get_target(
 
   // kalman update
   unsolvable_ = false;
-  update(time_gap, p.value());
+  update(time_gap, p.value(), residuals);
 
   // 处理发散
   if (
@@ -526,7 +533,8 @@ void BigTarget::init(double nowtime, const PowerRune & p)
   ekf_ = utils::ExtendedKalmanFilter(x0_, P0_, x_add);
 }
 
-void BigTarget::update(double nowtime, const PowerRune & p)
+void BigTarget::update(
+  double nowtime, const PowerRune & p, utils::EkfResidualFrame * residuals)
 {
   // [R_yaw]
   // [v_R_yaw]
@@ -603,7 +611,9 @@ void BigTarget::update(double nowtime, const PowerRune & p)
 
   Eigen::VectorXd z1{{R_ypd[0], R_ypd[1], R_ypd[2], ypr[2]}};  // R_ypd roll
 
-  ekf_.update(z1, H1, R1, z_subtract1);
+  ekf_.update(z1, H1, R1, z_subtract1,
+    {residuals, "auto_buff/big/center",
+      {{"yaw", "rad"}, {"pitch", "rad"}, {"distance", "m"}, {"roll", "rad"}}});
 
   ///2.
 
@@ -641,7 +651,9 @@ void BigTarget::update(double nowtime, const PowerRune & p)
 
   Eigen::VectorXd z2{{B_ypd[0], B_ypd[1], B_ypd[2]}};
 
-  ekf_.update(z2, H2, R2, h2, z_subtract2);
+  ekf_.update(z2, H2, R2, h2, z_subtract2,
+    {residuals, "auto_buff/big/blade",
+      {{"yaw", "rad"}, {"pitch", "rad"}, {"distance", "m"}}});
 
   // 对ekf速度进行最小二乘拟合 ekf_.x[6] -> fitting_speed -> predict position
   if (ekf_.x[6] < 2.1 && ekf_.x[6] >= 0) spd_fitter_.add_data(nowtime, ekf_.x[6]);

@@ -128,7 +128,8 @@ void Target::predict(double dt)
   ekf_.predict(F, Q, f);
 }
 
-void Target::update(const solver::Armor_pose & armor_pose)
+void Target::update(
+  const solver::Armor_pose & armor_pose, utils::EkfResidualFrame * residuals)
 {
   // 装甲板匹配
   int id;
@@ -198,7 +199,7 @@ void Target::update(const solver::Armor_pose & armor_pose)
     single_plate_mode = true;
   }
 
-  update_ypda(armor_pose, id);
+  update_ypda(armor_pose, id, residuals);
 
   // utils::logger()->info(
   //   "[Target收敛] 更新:{} | l={:.4f} P_l={:.4f} | h={:.4f} P_h={:.4f} | ω={:.2f}rad/s | r={:.3f}",
@@ -230,7 +231,8 @@ void Target::update(const solver::Armor_pose & armor_pose)
   // }
 }
 
-void Target::update_ypda(const solver::Armor_pose & armor_pose, int id)
+void Target::update_ypda(
+  const solver::Armor_pose & armor_pose, int id, utils::EkfResidualFrame * residuals)
 {
   // 观测jacobi
   Eigen::MatrixXd H = h_jacobian(ekf_.x, id);
@@ -270,7 +272,9 @@ void Target::update_ypda(const solver::Armor_pose & armor_pose, int id)
        armor_pose.world_spherical.distance,
        armor_pose.world_orientation.yaw;
 
-  ekf_.update(z, H, R, h, z_subtract);
+  ekf_.update(z, H, R, h, z_subtract,
+    {residuals, "auto_aim/armor",
+      {{"yaw", "rad"}, {"pitch", "rad"}, {"distance", "m"}, {"armor_yaw", "rad"}}});
 
   // 非线性转换函数得到预测的ypda
   Eigen::Vector4d z_pred = h(ekf_.x);

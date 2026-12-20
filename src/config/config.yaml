@@ -248,3 +248,6 @@ Base_Hit:
 LightTracker:
   min_detect_count: 3           # 最小检测次数（detecting → tracking）
   max_temp_lost_count: 10       # 最大临时丢失次数（temp_lost → lost）
+
+Debug:
+  ekf_residual: false  # 发布 EKF 观测帧创新量

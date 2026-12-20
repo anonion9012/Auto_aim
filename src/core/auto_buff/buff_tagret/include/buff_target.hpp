@@ -36,7 +36,8 @@ public:
   Target();
   virtual void get_target(
     const std::optional<PowerRune> & p,
-    std::chrono::steady_clock::time_point & timestamp) = 0;  // 纯虚函数
+    std::chrono::steady_clock::time_point & timestamp,
+    utils::EkfResidualFrame * residuals = nullptr) = 0;  // 纯虚函数
 
   virtual void predict(double dt) = 0;  // 纯虚函数
 
@@ -51,7 +52,7 @@ public:
 protected:
   virtual void init(double nowtime, const PowerRune & p) = 0;  // 纯虚函数
 
-  virtual void update(double nowtime, const PowerRune & p) = 0;  // 纯虚函数
+  virtual void update(double nowtime, const PowerRune & p, utils::EkfResidualFrame * residuals) = 0;  // 纯虚函数
 
   Eigen::VectorXd x0_;
   Eigen::MatrixXd P0_;
@@ -74,14 +75,15 @@ public:
   SmallTarget();
 
   void get_target(
-    const std::optional<PowerRune> & p, std::chrono::steady_clock::time_point & timestamp) override;
+    const std::optional<PowerRune> & p, std::chrono::steady_clock::time_point & timestamp,
+    utils::EkfResidualFrame * residuals = nullptr) override;
 
   void predict(double dt) override;
 
 private:
   void init(double nowtime, const PowerRune & p) override;
 
-  void update(double nowtime, const PowerRune & p) override;
+  void update(double nowtime, const PowerRune & p, utils::EkfResidualFrame * residuals) override;
 
   Eigen::MatrixXd h_jacobian() const;
 
@@ -97,14 +99,15 @@ public:
   BigTarget();
 
   void get_target(
-    const std::optional<PowerRune> & p, std::chrono::steady_clock::time_point & timestamp) override;
+    const std::optional<PowerRune> & p, std::chrono::steady_clock::time_point & timestamp,
+    utils::EkfResidualFrame * residuals = nullptr) override;
 
   void predict(double dt) override;
 
 private:
   void init(double nowtime, const PowerRune & p) override;
 
-  void update(double nowtime, const PowerRune & p) override;
+  void update(double nowtime, const PowerRune & p, utils::EkfResidualFrame * residuals) override;
 
   Eigen::MatrixXd h_jacobian() const;
 

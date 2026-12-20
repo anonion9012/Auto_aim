@@ -403,6 +403,11 @@ struct VideoConfig
   std::string video_path{};   // required
 };
 
+struct DebugConfig
+{
+  bool ekf_residual = false;
+};
+
 // ===================================================================================
 // 顶层 AppConfig
 // ===================================================================================
@@ -425,6 +430,7 @@ struct AppConfig
   LightTrackerConfig light_tracker{};
   LightAimerConfig light_aimer{};
   VideoConfig video{};
+  DebugConfig debug{};
 
   // 元信息（迁移自 1.B.1 沉淀的 log_config_file_info）
   // 由 AppConfig::load 填充；模块层若需打印 yaml 来源信息可读这些字段。

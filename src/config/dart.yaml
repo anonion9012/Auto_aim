@@ -100,3 +100,6 @@ LightAimer:
     2: -6                     # 飞镖2的补偿
     3: -4                     # 飞镖3的补偿
     4: -6                     # 飞镖4的补偿
+
+Debug:
+  ekf_residual: false  # 发布 EKF 观测帧创新量

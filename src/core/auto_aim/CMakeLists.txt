@@ -82,6 +82,7 @@ target_include_directories(auto_aim_motion_model
 target_link_libraries(auto_aim_motion_model
   PUBLIC
     Eigen3::Eigen
+    utils::utils
 )
 
 # ====================================================================================

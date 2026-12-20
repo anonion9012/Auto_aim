@@ -483,6 +483,9 @@ AppConfig AppConfig::load(const std::string & yaml_path)
   load_light_tracker(cfg.light_tracker, root);
   load_light_aimer(cfg.light_aimer, root);
   load_video(cfg.video, root);
+  if (const auto debug = root["Debug"]) {
+    cfg.debug.ekf_residual = debug["ekf_residual"].as<bool>(cfg.debug.ekf_residual);
+  }
 
   validate(cfg, root);
   utils::logger()->info("[AppConfig] loaded successfully");

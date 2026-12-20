@@ -259,7 +259,8 @@ int OutpostTarget::match_by_mahalanobis(const solver::Armor_pose & armor_pose)
   return best_id;
 }
 
-void OutpostTarget::update(const solver::Armor_pose & armor_pose)
+void OutpostTarget::update(
+  const solver::Armor_pose & armor_pose, utils::EkfResidualFrame * residuals)
 {
   // 使用马氏距离匹配确定ID
   int id = match_by_mahalanobis(armor_pose);
@@ -282,12 +283,13 @@ void OutpostTarget::update(const solver::Armor_pose & armor_pose)
   update_count_++;
 
   // 使用4维观测更新（间接耦合方式）
-  update_ypda(armor_pose, id);
+  update_ypda(armor_pose, id, residuals);
 }
 
 // 4维观测更新 [yaw, pitch, distance, angle]
 // 采用间接耦合方式：h1/h2 通过 pitch 和 distance 的非线性观测间接更新
-void OutpostTarget::update_ypda(const solver::Armor_pose & armor_pose, int id)
+void OutpostTarget::update_ypda(
+  const solver::Armor_pose & armor_pose, int id, utils::EkfResidualFrame * residuals)
 {
   Eigen::MatrixXd H = h_jacobian(ekf_.x, id);
 
@@ -330,7 +332,9 @@ void OutpostTarget::update_ypda(const solver::Armor_pose & armor_pose, int id)
        armor_pose.world_spherical.distance,
        armor_pose.world_orientation.yaw;
 
-  ekf_.update(z, H, R, h, z_subtract);
+  ekf_.update(z, H, R, h, z_subtract,
+    {residuals, "auto_aim/outpost",
+      {{"yaw", "rad"}, {"pitch", "rad"}, {"distance", "m"}, {"armor_yaw", "rad"}}});
 }
 
 Eigen::VectorXd OutpostTarget::ekf_x() const { return ekf_.x; }

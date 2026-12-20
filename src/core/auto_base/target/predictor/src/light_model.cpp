@@ -51,7 +51,8 @@ void LightTarget::predict(double dt)
   ekf_.predict(F, Q, f);
 }
 
-void LightTarget::update(const OpenvinoInfer::GreenLight & detection)
+void LightTarget::update(
+  const OpenvinoInfer::GreenLight & detection, utils::EkfResidualFrame * residuals)
 {
   // 提取观测向量 z [cx, cy, w, h]
   Eigen::Vector4d z = extract_measurement(detection);
@@ -72,7 +73,9 @@ void LightTarget::update(const OpenvinoInfer::GreenLight & detection)
     -> Eigen::VectorXd { return a - b; };
 
   // 执行 EKF 更新
-  ekf_.update(z, H, R, h, z_subtract);
+  ekf_.update(z, H, R, h, z_subtract,
+    {residuals, "auto_base/light",
+      {{"center_x", "px"}, {"center_y", "px"}, {"width", "px"}, {"height", "px"}}});
 
   update_count_++;
 }

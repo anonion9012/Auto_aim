@@ -238,3 +238,6 @@ Scan:
   pitch_center: -0.05    # pitch扫描中心 (rad)，略微向下
   pitch_amplitude: 0.3  # pitch扫描幅度 (rad)
   pitch_period: 3.0      # pitch周期 (s),正负18度左右，覆盖36度
+
+Debug:
+  ekf_residual: false  # 发布 EKF 观测帧创新量
