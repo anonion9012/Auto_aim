@@ -16,16 +16,21 @@ namespace auto_base
 namespace
 {
 std::atomic<bool> g_stop_requested{false};
+BaseHitNode * g_app_instance{nullptr};
 
 void handle_signal(int)
 {
   g_stop_requested.store(true);
+  if (g_app_instance) {
+    g_app_instance->request_stop();
+  }
 }
 }  // namespace
 
 BaseHitNode::BaseHitNode(const app_config::AppConfig & app_config)
 : start_time_(std::chrono::steady_clock::now())
 {
+  g_app_instance = this;
   ros_node_ = std::make_shared<rclcpp::Node>("base_hit_node");
   ekf_residual_pub_.enable(app_config.debug.ekf_residual, *ros_node_);
   hit_pub_ = ros_node_->create_publisher<autoaim_msgs::msg::Basehit>(
@@ -62,6 +67,9 @@ BaseHitNode::BaseHitNode(const app_config::AppConfig & app_config)
 BaseHitNode::~BaseHitNode()
 {
   request_stop();
+  if (g_app_instance == this) {
+    g_app_instance = nullptr;
+  }
 }
 
 int BaseHitNode::run()
@@ -96,7 +104,21 @@ int BaseHitNode::run()
     std::chrono::steady_clock::time_point timestamp;
     camera_->read(img, timestamp);
 
-    if (img.empty()) {
+    if (quit_.load() || g_stop_requested.load() || img.empty()) {
+      if (img.empty() && !quit_.load() && !g_stop_requested.load()) {
+        utils::logger()->warn("[BaseHitNode] 读取到空图像");
+      }
+      break;
+    }
+
+    cv::Mat bgr_img;
+    if (camera_->camera_type() == "mindvision") {
+      cv::cvtColor(img, bgr_img, cv::COLOR_RGB2BGR);
+    } else {
+      bgr_img = img;
+    }
+
+    if (bgr_img.empty()) {
       utils::logger()->warn("[BaseHitNode] 读取到空图像");
       continue;
     }
@@ -109,7 +131,7 @@ int BaseHitNode::run()
     std::vector<Detector::GreenLight> detections;
     {
       auto detect_timer = perf_monitor_.create_timer("detect");
-      detections = detector_->detect(img);
+      detections = detector_->detect(bgr_img);
       detect_timer.set_success(true);
     }
     std::list<LightTarget*> targets;
@@ -172,7 +194,7 @@ int BaseHitNode::run()
 
     // [8] 可视化
     if (enable_visualization_) {
-      visualize(img, detections);
+      visualize(bgr_img, detections);
     }
 
     total_timer.set_success(true);
@@ -189,7 +211,11 @@ int BaseHitNode::run()
 
 void BaseHitNode::request_stop()
 {
-  quit_.store(true);
+  if (!quit_.exchange(true)) {
+    if (camera_) {
+      camera_->stop();
+    }
+  }
 }
 
 void BaseHitNode::visualize(
@@ -198,8 +224,7 @@ void BaseHitNode::visualize(
 {
   try {
     cv::Mat canvas;
-    // 转换为 RGB 用于显示
-    cv::cvtColor(img, canvas, cv::COLOR_BGR2RGB);
+    canvas = img.clone();
 
     // 绘制检测结果
     detector_->visualize(canvas, detections);
