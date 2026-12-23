@@ -175,3 +175,52 @@ python3 src/test_node/test/sim_integration.py \
 
 第二项启动独立图形仿真，验证真实像素经已有算法形成控制目标，并回传同帧 debug；
 不开火，不占用默认通道。它是接口和链路验收，不是任意场景的识别率或命中率证明。
+
+# 飞镖链路测试节点
+
+飞镖链路统一使用 `dart_protocol` V2 解析器。`base_hit_node` 已切换为真实 `io::Dart`
+串口通信；新增的两个测试节点使用同一个 `dart.yaml` 配置。
+
+## camera_input_node
+
+只启动相机输入、OpenVINO 检测模型和 `LightTracker`，不启动 `LightAimer` 和飞镖串口通信。
+适合先确认相机画面、模型推理和追踪器状态。
+
+```bash
+ros2 run test_pipeline camera_input_node src/config/dart.yaml
+```
+
+无图形界面时关闭预览窗口：
+
+```bash
+ros2 run test_pipeline camera_input_node src/config/dart.yaml --no-show
+```
+
+## dart_full_pipeline_node
+
+运行完整飞镖链路：相机 → 检测 → 追踪 → 瞄准 → V2 飞镖通信。默认要求打开
+`lower_Dart.com_port` 配置的串口，并通过 V2 解析器接收下位机状态。
+
+```bash
+ros2 run test_pipeline dart_full_pipeline_node src/config/dart.yaml
+```
+
+无下行消息模式：
+
+```bash
+ros2 run test_pipeline dart_full_pipeline_node src/config/dart.yaml --no-downlink
+```
+
+`--no-downlink` 不依赖下位机下行消息。串口可用时仍通过 V2 协议发送瞄准命令；串口不可用时
+使用默认飞镖状态（1 号飞镖）继续运行相机、检测、追踪和瞄准链路，不会因为缺少下行消息退出。
+配合 `--no-show` 可在无图形界面下运行：
+
+```bash
+ros2 run test_pipeline dart_full_pipeline_node src/config/dart.yaml --no-downlink --no-show
+```
+
+`base_hit_node` 仍是飞镖主链路入口，通信路径同样使用 `dart_protocol` V2 解析器：
+
+```bash
+ros2 run test_pipeline base_hit_node src/config/dart.yaml
+```

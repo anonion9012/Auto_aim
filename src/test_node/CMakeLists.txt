@@ -53,6 +53,18 @@ add_executable(base_hit_node
   src/base_hit_node.cpp
 )
 
+add_library(base_hit_node_core STATIC
+  src/base_hit_node_app.cpp
+)
+
+add_executable(camera_input_node
+  src/camera_input_node.cpp
+)
+
+add_executable(dart_full_pipeline_node
+  src/dart_full_pipeline_node.cpp
+)
+
 add_executable(cv_node
   src/test_node_cv.cpp
 )
@@ -86,6 +98,18 @@ target_include_directories(video_node PRIVATE
 )
 
 target_include_directories(base_hit_node PRIVATE
+  include
+)
+
+target_include_directories(base_hit_node_core PUBLIC
+  include
+)
+
+target_include_directories(camera_input_node PRIVATE
+  include
+)
+
+target_include_directories(dart_full_pipeline_node PRIVATE
   include
 )
 
@@ -130,6 +154,31 @@ ament_target_dependencies(video_node
 )
 
 ament_target_dependencies(base_hit_node
+  rclcpp
+  autoaim_msgs
+  utils
+  app_config
+  deveice
+  auto_base
+)
+
+ament_target_dependencies(base_hit_node_core
+  rclcpp
+  autoaim_msgs
+  utils
+  app_config
+  deveice
+  auto_base
+)
+
+ament_target_dependencies(camera_input_node
+  utils
+  app_config
+  deveice
+  auto_base
+)
+
+ament_target_dependencies(dart_full_pipeline_node
   rclcpp
   autoaim_msgs
   utils
@@ -200,6 +249,26 @@ target_link_libraries(base_hit_node
   ${OpenCV_LIBS}
   deveice::deveice
   auto_base::auto_base
+  base_hit_node_core
+)
+
+target_link_libraries(base_hit_node_core
+  ${OpenCV_LIBS}
+  deveice::deveice
+  auto_base::auto_base
+)
+
+target_link_libraries(camera_input_node
+  ${OpenCV_LIBS}
+  deveice::deveice
+  auto_base::auto_base
+)
+
+target_link_libraries(dart_full_pipeline_node
+  ${OpenCV_LIBS}
+  deveice::deveice
+  auto_base::auto_base
+  base_hit_node_core
 )
 
 target_link_libraries(cv_node
@@ -234,6 +303,8 @@ install(TARGETS
   deep_node
   video_node
   base_hit_node
+  camera_input_node
+  dart_full_pipeline_node
   cv_node
   capture_node
   camera_calib_node
