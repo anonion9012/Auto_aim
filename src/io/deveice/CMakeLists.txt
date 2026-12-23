@@ -363,4 +363,13 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+if(BUILD_TESTING)
+  add_executable(dart_protocol_test
+    lower_dart/test/dart_protocol_test.cpp
+    lower_dart/src/dart_protocol.cpp
+  )
+  target_include_directories(dart_protocol_test PRIVATE lower_dart/include)
+  add_test(NAME dart_protocol_test COMMAND dart_protocol_test)
+endif()
+
 ament_package()

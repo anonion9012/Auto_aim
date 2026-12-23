@@ -1,7 +1,6 @@
 #include "lower_dart.hpp"
 
 #include "logger.hpp"
-#include "math_tools.hpp"
 
 namespace io
 {
@@ -81,27 +80,28 @@ dart_proto::Parser::Stats Dart::proto_stats() const
   return parser_.stats();
 }
 
+void Dart::send_aim(float yaw, float pitch)
+{
+  uint8_t frame[dart_proto::MAX_FRAME_SIZE];
+  const uint8_t seq = tx_seq_.fetch_add(1);
+  const size_t n = dart_proto::pack_action_aim(seq, yaw, pitch, frame, sizeof(frame));
+  write_frame(frame, n);
+}
+
+void Dart::send_aim_stop()
+{
+  uint8_t frame[dart_proto::MAX_FRAME_SIZE];
+  const uint8_t seq = tx_seq_.fetch_add(1);
+  const size_t n = dart_proto::pack_action(seq, dart_proto::Action::AIM_STOP, frame, sizeof(frame));
+  write_frame(frame, n);
+}
+
 void Dart::send(float yaw_error, int target_status)
 {
-  // 兼容旧接口：target_status=0（Lost）发送瞄准停止，否则发送瞄准动作（yaw, pitch=0）
-  uint8_t frame[dart_proto::MAX_FRAME_SIZE];
-  size_t n = 0;
-  const uint8_t seq = tx_seq_.fetch_add(1);
   if (target_status == 0) {
-    n = dart_proto::pack_action(seq, dart_proto::Action::AIM_STOP, frame, sizeof(frame));
+    send_aim_stop();
   } else {
-    n = dart_proto::pack_action_aim(seq, static_cast<float>(yaw_error), 0.0f, frame, sizeof(frame));
-  }
-
-  if (n == 0 || reconnecting_ || !serial_.isOpen()) {
-    return;
-  }
-
-  std::lock_guard<std::mutex> lock(serial_mutex_);
-  try {
-    serial_.write(frame, n);
-  } catch (const std::exception & e) {
-    utils::logger()->warn("[Dart] Failed to write serial: {}", e.what());
+    send_aim(static_cast<float>(yaw_error), 0.0f);
   }
 }
 
@@ -110,13 +110,20 @@ void Dart::send_frame(uint8_t type, const uint8_t * payload, size_t len)
   uint8_t frame[dart_proto::MAX_FRAME_SIZE];
   const uint8_t seq = tx_seq_.fetch_add(1);
   const size_t n = dart_proto::pack(type, seq, payload, len, frame, sizeof(frame));
-  if (n == 0 || reconnecting_ || !serial_.isOpen()) {
+  write_frame(frame, n);
+}
+
+void Dart::write_frame(const uint8_t * frame, size_t len)
+{
+  if (len == 0) {
     return;
   }
-
   std::lock_guard<std::mutex> lock(serial_mutex_);
+  if (reconnecting_ || !serial_.isOpen()) {
+    return;
+  }
   try {
-    serial_.write(frame, n);
+    serial_.write(frame, len);
   } catch (const std::exception & e) {
     utils::logger()->warn("[Dart] Failed to write serial: {}", e.what());
   }

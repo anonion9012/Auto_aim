@@ -12,18 +12,17 @@
 #include "app_config/app_config.hpp"
 #include "dart_protocol.hpp"
 #include "serial/serial.h"
-#include "thread_safe_queue.hpp"
 
 namespace io
 {
 
-// 兼容旧接口的飞镖状态视图（由新协议 0x20/0x21 帧填充）
+// 飞镖状态视图（由新协议 0x20/0x21 帧填充）
 struct DartToVision
 {
-  uint8_t mode;    // 0=IDLE（不瞄不录） 1=AUTO_AIM（开自瞄且录像） 2=RECORD（仅录像）
-  uint8_t status;  // system_status 映射（0=NORMAL 1=BUSY 2=ERROR 3=ESTOP）
-  uint8_t number;  // 第 number 号飞镖（已发射计数）
-  uint8_t dune;    // 发射口状态：新协议无舱门字段，暂由 0x21 fire_locked 映射（1=禁止发射）
+  uint8_t mode = 1;    // 0=IDLE（不瞄不录） 1=AUTO_AIM（开自瞄且录像） 2=RECORD（仅录像）
+  uint8_t status = 0;  // system_status 映射（0=NORMAL 1=BUSY 2=ERROR 3=ESTOP）
+  uint8_t number = 1;  // 第 number 号飞镖（已发射计数）
+  uint8_t dune = 0;    // 发射口状态：新协议无舱门字段，暂由 0x21 fire_locked 映射（1=禁止发射）
 };
 
 enum class DartMode
@@ -51,7 +50,11 @@ public:
   DartState state() const;
   std::string str(DartMode mode) const;
 
-  // 兼容旧接口：target_status=0（丢失）发瞄准停止，否则发瞄准动作（yaw_error, pitch=0）
+  // 发送瞄准动作与停止动作，统一使用 V2 ACTION_CTRL 帧
+  void send_aim(float yaw, float pitch = 0.0f);
+  void send_aim_stop();
+
+  // 兼容旧调用：target_status=0（丢失）发瞄准停止，否则发瞄准动作（yaw_error, pitch=0）
   void send(float yaw_error, int target_status);
 
   // 新协议通用发送：视觉端统一使用 Ver=V2，Seq 自动递增
@@ -85,7 +88,7 @@ private:
 
   DartMode mode_ = DartMode::IDLE;
   DartState state_{};
-  DartToVision latest_view_{};  // 兼容旧接口的最新状态视图
+  DartToVision latest_view_{};  // 最新状态视图
 
   // 在线检测
   std::atomic<std::chrono::steady_clock::time_point::rep> last_rx_time_{0};
@@ -97,6 +100,7 @@ private:
 
   void read_thread();
   void handle_frame(dart_proto::Frame frame);
+  void write_frame(const uint8_t * frame, size_t len);
   void reconnect();
   void clean_old_data();  // 清理过时数据
 };
